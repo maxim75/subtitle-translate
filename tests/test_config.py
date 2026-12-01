@@ -11,6 +11,11 @@ from subtitle_translate.config import (
 )
 
 
+def config_home(path):
+    """Env that points the default config location at ``path`` on every platform."""
+    return {"XDG_CONFIG_HOME": str(path), "APPDATA": str(path)}
+
+
 @pytest.fixture
 def config_file(tmp_path):
     def write(text):
@@ -22,7 +27,7 @@ def config_file(tmp_path):
 
 
 def test_defaults_without_any_source(tmp_path):
-    s = load_settings(env={"XDG_CONFIG_HOME": str(tmp_path)})
+    s = load_settings(env=config_home(tmp_path))
     assert s == Settings()
     assert s.model == DEFAULT_MODEL == "anthropic/claude-sonnet-5.5"
     assert (s.batch_size, s.context, s.max_line_length) == (40, 5, 42)
@@ -48,11 +53,11 @@ def test_default_location_is_read(tmp_path):
     cfg = tmp_path / "subtitle-translate" / "config.toml"
     cfg.parent.mkdir()
     cfg.write_text('model = "x/y"\n', encoding="utf-8")
-    assert load_settings(env={"XDG_CONFIG_HOME": str(tmp_path)}).model == "x/y"
+    assert load_settings(env=config_home(tmp_path)).model == "x/y"
 
 
 def test_empty_env_values_are_ignored(tmp_path):
-    s = load_settings(env={"XDG_CONFIG_HOME": str(tmp_path), "SUBTITLE_TRANSLATE_MODEL": ""})
+    s = load_settings(env={**config_home(tmp_path), "SUBTITLE_TRANSLATE_MODEL": ""})
     assert s.model == DEFAULT_MODEL
 
 
@@ -98,7 +103,7 @@ def test_unknown_key_is_reported(config_file):
 )
 def test_invalid_values(cli, match, tmp_path):
     with pytest.raises(ConfigError, match=f"invalid settings.*{match}"):
-        load_settings(cli=cli, env={"XDG_CONFIG_HOME": str(tmp_path)})
+        load_settings(cli=cli, env=config_home(tmp_path))
 
 
 def test_wrong_type_in_file(config_file):
@@ -140,13 +145,13 @@ def test_base_url_precedence_flag_over_env_over_file(config_file):
     ],
 )
 def test_provider_keys_only_go_to_their_own_host(tmp_path, base_url, expected):
-    env = {"XDG_CONFIG_HOME": str(tmp_path), "OPENROUTER_API_KEY": "or-key", "OPENAI_API_KEY": "oa-key"}
+    env = {**config_home(tmp_path), "OPENROUTER_API_KEY": "or-key", "OPENAI_API_KEY": "oa-key"}
     s = load_settings(cli={"base_url": base_url, "model": "m"}, env=env)
     assert s.api_key == expected
 
 
 def test_generic_key_variable_beats_provider_variable(tmp_path):
-    env = {"XDG_CONFIG_HOME": str(tmp_path), "OPENROUTER_API_KEY": "or-key", "SUBTITLE_TRANSLATE_API_KEY": "generic"}
+    env = {**config_home(tmp_path), "OPENROUTER_API_KEY": "or-key", "SUBTITLE_TRANSLATE_API_KEY": "generic"}
     assert load_settings(env=env).api_key == "generic"
 
 
@@ -156,7 +161,7 @@ def test_provider_variable_beats_config_file(config_file):
 
 
 def test_model_required_for_other_endpoints(tmp_path):
-    env = {"XDG_CONFIG_HOME": str(tmp_path), "SUBTITLE_TRANSLATE_BASE_URL": "http://localhost:11434/v1"}
+    env = {**config_home(tmp_path), "SUBTITLE_TRANSLATE_BASE_URL": "http://localhost:11434/v1"}
     with pytest.raises(ConfigError, match="no model for localhost:11434.*--model.*SUBTITLE_TRANSLATE_MODEL"):
         load_settings(env=env)
     assert load_settings(cli={"model": "llama3.2"}, env=env).model == "llama3.2"
@@ -165,4 +170,4 @@ def test_model_required_for_other_endpoints(tmp_path):
 @pytest.mark.parametrize("base_url", ["localhost:11434/v1", "ftp://x/v1", "https://"])
 def test_base_url_must_be_http(tmp_path, base_url):
     with pytest.raises(ConfigError, match="invalid settings.*base_url.*http"):
-        load_settings(cli={"base_url": base_url, "model": "m"}, env={"XDG_CONFIG_HOME": str(tmp_path)})
+        load_settings(cli={"base_url": base_url, "model": "m"}, env=config_home(tmp_path))
