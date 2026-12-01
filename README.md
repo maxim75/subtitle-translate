@@ -39,7 +39,7 @@ uvx subtitle-translate movie.srt -l de     # latest release from PyPI
 Other sources:
 
 ```bash
-uvx subtitle-translate@0.2.0 movie.srt -l de                                       # a specific PyPI version
+uvx subtitle-translate@0.3.0 movie.srt -l de                                       # a specific PyPI version
 uvx --from git+https://github.com/maxim75/subtitle-translate subtitle-translate movie.srt -l de   # latest main from GitHub
 uvx --from . subtitle-translate movie.srt -l de                                     # a local checkout
 ```
