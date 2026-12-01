@@ -194,7 +194,11 @@ Input files must be UTF-8 (a BOM is fine).
 uv venv && uv pip install -e ".[dev]"
 uv run pytest                    # offline; the API is faked
 uv run pytest -m live            # real OpenRouter call, needs OPENROUTER_API_KEY
+uv run ruff check src tests      # lint (config in pyproject.toml)
+uv run mypy                      # type check src/
 ```
+
+CI runs ruff, mypy and the tests (Linux, macOS, Windows × Python 3.11–3.13) on every pull request.
 
 ### Architecture
 

@@ -124,7 +124,8 @@ def _combinations(n: int, k: int) -> int:
 
 def _greedy(chunks: list[_Chunk], n_lines: int) -> tuple[int, tuple[int, ...]]:
     target = _width(chunks, 0, len(chunks)) / n_lines
-    breaks, start = [], 0
+    breaks: list[int] = []
+    start = 0
     for i in range(1, len(chunks)):
         if len(breaks) < n_lines - 1 and _width(chunks, start, i + 1) > target:
             breaks.append(i)
@@ -137,7 +138,8 @@ def _build(chunks: list[_Chunk], breaks: tuple[int, ...], segments: list[Segment
     lines = []
     for a, b in itertools.pairwise((0, *breaks, len(chunks))):
         tokens = [t for i, c in enumerate(chunks[a:b]) for t in ((c.sep if i else []) + c.tokens)]
-        line, sources = Line(), []
+        line = Line()
+        sources: list[int] = []  # source segment index of each segment in the line
         for tok in tokens:
             if sources and sources[-1] == tok.seg:
                 line.segments[-1].text += tok.text

@@ -89,7 +89,7 @@ def test_invalid_toml(config_file):
 
 def test_unknown_key_is_reported(config_file):
     path = config_file('modle = "typo"\n')
-    with pytest.raises(ConfigError, match="unknown setting.*modle.*valid: api_key"):
+    with pytest.raises(ConfigError, match=r"unknown setting.*modle.*valid: api_key"):
         load_settings(config_path=path, env={})
 
 
@@ -114,9 +114,10 @@ def test_wrong_type_in_file(config_file):
 
 def test_require_api_key():
     assert Settings(api_key="k").require_api_key() == "k"
-    with pytest.raises(ConfigError, match="no API key for openrouter.ai.*--api-key.*OPENROUTER_API_KEY.*config.toml"):
+    pattern = r"no API key for openrouter\.ai.*--api-key.*OPENROUTER_API_KEY.*config\.toml"
+    with pytest.raises(ConfigError, match=pattern):
         Settings().require_api_key()
-    with pytest.raises(ConfigError, match="no API key for api.openai.com.*OPENAI_API_KEY"):
+    with pytest.raises(ConfigError, match=r"no API key for api\.openai\.com.*OPENAI_API_KEY"):
         Settings(base_url="https://api.openai.com/v1", model="gpt-5").require_api_key()
 
 
@@ -162,12 +163,12 @@ def test_provider_variable_beats_config_file(config_file):
 
 def test_model_required_for_other_endpoints(tmp_path):
     env = {**config_home(tmp_path), "SUBTITLE_TRANSLATE_BASE_URL": "http://localhost:11434/v1"}
-    with pytest.raises(ConfigError, match="no model for localhost:11434.*--model.*SUBTITLE_TRANSLATE_MODEL"):
+    with pytest.raises(ConfigError, match=r"no model for localhost:11434.*--model.*SUBTITLE_TRANSLATE_MODEL"):
         load_settings(env=env)
     assert load_settings(cli={"model": "llama3.2"}, env=env).model == "llama3.2"
 
 
 @pytest.mark.parametrize("base_url", ["localhost:11434/v1", "ftp://x/v1", "https://"])
 def test_base_url_must_be_http(tmp_path, base_url):
-    with pytest.raises(ConfigError, match="invalid settings.*base_url.*http"):
+    with pytest.raises(ConfigError, match=r"invalid settings.*base_url.*http"):
         load_settings(cli={"base_url": base_url, "model": "m"}, env=config_home(tmp_path))

@@ -353,8 +353,10 @@ class WebVttFormat(SubtitleFormat):
         for i, line in enumerate(cue.lines):
             newline = newline or i > 0
             for seg in line.segments:
-                chain = chains.get(seg.style_id) if seg.style_id in chains else self._chain_for(
-                    doc, cue, seg, generated, dropped)
+                if seg.style_id is not None and seg.style_id in chains:
+                    chain = chains[seg.style_id]
+                else:
+                    chain = self._chain_for(doc, cue, seg, generated, dropped)
                 if seg.voice and not any(t == "v" for t, _ in chain):
                     chain = (("v", ()), *chain)
                 common = 0

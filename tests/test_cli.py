@@ -18,7 +18,8 @@ class Upper:
 
     def translate(self, request):
         self.requests.append(request)
-        return TranslationResponse(cues=[CueText(id=c.id, segments=[s.upper() for s in c.segments]) for c in request.cues])
+        cues = [CueText(id=c.id, segments=[s.upper() for s in c.segments]) for c in request.cues]
+        return TranslationResponse(cues=cues)
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +51,7 @@ def run(argv, translator=None):
 
 
 def test_translates_ttml_in_vtt_file_keeping_format_and_extension(workdir, capsys):
-    code, seen = run([workdir / "sample.de.vtt", "--language", "en"])
+    code, _ = run([workdir / "sample.de.vtt", "--language", "en"])
     assert code == 0
     out = workdir / "sample.de.en.vtt"
     captured = capsys.readouterr()

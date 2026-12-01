@@ -69,7 +69,7 @@ class _Clock:
     def ms(self, value: str) -> int:
         value = value.strip()
         if m := _CLOCK.match(value):
-            h, mi, s, frac, frames, sub = m.groups()
+            h, mi, s, frac, frames, _subframes = m.groups()  # sub-frames are below 1 ms precision
             total = (int(h) * 60 + int(mi)) * 60 + int(s) + (float(frac) if frac else 0.0)
             if frames:
                 total += int(frames) / self.frame_rate
@@ -170,7 +170,7 @@ class TtmlFormat(SubtitleFormat):
     @staticmethod
     def _single_digit_hours(text: str) -> bool:
         m = re.search(r'\bbegin="(\d+):\d{2}:\d{2}', text)
-        return bool(m) and len(m.group(1)) == 1
+        return m is not None and len(m.group(1)) == 1
 
     @staticmethod
     def _style_attrs(el: ET.Element) -> Style:
@@ -267,9 +267,11 @@ class TtmlFormat(SubtitleFormat):
         if len(matches) != len(doc.cues):
             return None  # cues were added or removed: regenerate instead
         original = self.read(source)
+        if len(original.cues) != len(matches):
+            return None  # <p> elements the regex and the parser count differently: regenerate
         hours1 = doc.extensions["ttml"].get("single_digit_hours", False)
         out, pos = [], 0
-        for m, cue, before in zip(matches, doc.cues, original.cues):
+        for m, cue, before in zip(matches, doc.cues, original.cues, strict=True):
             prefix = m.group("prefix") or ""
             attrs = m.group("attrs")
             if cue.start_ms != before.start_ms:

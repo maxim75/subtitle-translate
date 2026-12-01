@@ -28,7 +28,8 @@ ANSWER = {"cues": [{"id": "1", "segments": ["And now?", "We take the next one."]
 
 
 def completion(content, finish_reason="stop"):
-    return SimpleNamespace(choices=[SimpleNamespace(finish_reason=finish_reason, message=SimpleNamespace(content=content))])
+    choice = SimpleNamespace(finish_reason=finish_reason, message=SimpleNamespace(content=content))
+    return SimpleNamespace(choices=[choice])
 
 
 def status_error(cls, code, message="boom"):
@@ -175,7 +176,7 @@ def test_other_endpoint_gets_no_attribution_headers_and_a_placeholder_key():
 def test_errors_name_the_configured_host():
     client = FakeClient(status_error(openai.AuthenticationError, 401))
     t = OpenAICompatibleTranslator(api_key="k", model="m", base_url="https://api.groq.com/openai/v1", client=client)
-    with pytest.raises(TranslationError, match="api.groq.com authentication failed"):
+    with pytest.raises(TranslationError, match=r"api\.groq\.com authentication failed"):
         t.translate(REQUEST)
 
 
