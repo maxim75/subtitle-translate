@@ -109,5 +109,60 @@ def test_wrong_type_in_file(config_file):
 
 def test_require_api_key():
     assert Settings(api_key="k").require_api_key() == "k"
-    with pytest.raises(ConfigError, match="--api-key.*OPENROUTER_API_KEY.*config.toml"):
+    with pytest.raises(ConfigError, match="no API key for openrouter.ai.*--api-key.*OPENROUTER_API_KEY.*config.toml"):
         Settings().require_api_key()
+    with pytest.raises(ConfigError, match="no API key for api.openai.com.*OPENAI_API_KEY"):
+        Settings(base_url="https://api.openai.com/v1", model="gpt-5").require_api_key()
+
+
+@pytest.mark.parametrize(
+    "base_url", ["http://localhost:11434/v1", "http://127.0.0.1:1234/v1", "https://api.groq.com/openai/v1"]
+)
+def test_api_key_optional_for_other_endpoints(base_url):
+    assert Settings(base_url=base_url, model="m").require_api_key() is None
+
+
+def test_base_url_precedence_flag_over_env_over_file(config_file):
+    path = config_file('base_url = "http://file:1/v1"\nmodel = "m"\n')
+    env = {"SUBTITLE_TRANSLATE_BASE_URL": "http://env:2/v1"}
+    assert load_settings(config_path=path, env={}).base_url == "http://file:1/v1"
+    assert load_settings(config_path=path, env=env).base_url == "http://env:2/v1"
+    assert load_settings(cli={"base_url": "http://flag:3/v1"}, config_path=path, env=env).base_url == "http://flag:3/v1"
+
+
+@pytest.mark.parametrize(
+    ("base_url", "expected"),
+    [
+        ("https://openrouter.ai/api/v1", "or-key"),
+        ("https://api.openai.com/v1", "oa-key"),
+        ("https://api.groq.com/openai/v1", None),  # neither provider key leaks to another host
+        ("http://localhost:11434/v1", None),
+    ],
+)
+def test_provider_keys_only_go_to_their_own_host(tmp_path, base_url, expected):
+    env = {"XDG_CONFIG_HOME": str(tmp_path), "OPENROUTER_API_KEY": "or-key", "OPENAI_API_KEY": "oa-key"}
+    s = load_settings(cli={"base_url": base_url, "model": "m"}, env=env)
+    assert s.api_key == expected
+
+
+def test_generic_key_variable_beats_provider_variable(tmp_path):
+    env = {"XDG_CONFIG_HOME": str(tmp_path), "OPENROUTER_API_KEY": "or-key", "SUBTITLE_TRANSLATE_API_KEY": "generic"}
+    assert load_settings(env=env).api_key == "generic"
+
+
+def test_provider_variable_beats_config_file(config_file):
+    path = config_file('api_key = "from-file"\n')
+    assert load_settings(config_path=path, env={"OPENROUTER_API_KEY": "from-env"}).api_key == "from-env"
+
+
+def test_model_required_for_other_endpoints(tmp_path):
+    env = {"XDG_CONFIG_HOME": str(tmp_path), "SUBTITLE_TRANSLATE_BASE_URL": "http://localhost:11434/v1"}
+    with pytest.raises(ConfigError, match="no model for localhost:11434.*--model.*SUBTITLE_TRANSLATE_MODEL"):
+        load_settings(env=env)
+    assert load_settings(cli={"model": "llama3.2"}, env=env).model == "llama3.2"
+
+
+@pytest.mark.parametrize("base_url", ["localhost:11434/v1", "ftp://x/v1", "https://"])
+def test_base_url_must_be_http(tmp_path, base_url):
+    with pytest.raises(ConfigError, match="invalid settings.*base_url.*http"):
+        load_settings(cli={"base_url": base_url, "model": "m"}, env={"XDG_CONFIG_HOME": str(tmp_path)})

@@ -1,7 +1,8 @@
 # subtitle-translate
 
 Cross-platform command line utility that translates subtitle files with an LLM via
-[OpenRouter](https://openrouter.ai), keeping timing, colours, speakers and positions.
+[OpenRouter](https://openrouter.ai) or any other OpenAI-compatible API (OpenAI, Groq,
+Mistral, a local Ollama or LM Studio, ...), keeping timing, colours, speakers and positions.
 Pure Python; works on Linux, macOS and Windows (Python 3.11+).
 
 Supported formats (read and write): **SRT**, **WebVTT** and **EBU-TT-D / TTML**.
@@ -54,7 +55,7 @@ subtitle-translate Wendezeit.vtt --language en
 ```
 
 ```
-Wendezeit.vtt: 936 cues (ttml, de) → en with anthropic/claude-sonnet-5.5
+Wendezeit.vtt: 936 cues (ttml, de) → en with anthropic/claude-sonnet-5.5 at openrouter.ai
   translated 930/930 cues
 Wendezeit.en.vtt
 ```
@@ -76,8 +77,9 @@ subtitle-translate FILE --language LANG [options]
 | `-f`, `--format {srt,ttml,vtt}` | Output format. Default: same as the input |
 | `-o`, `--output PATH` | Output file. Default: next to the input with the language suffix |
 | `--force` | Overwrite an existing output file (checked before anything is sent to the API) |
-| `--model` | OpenRouter model id. Default `anthropic/claude-sonnet-5.5` |
-| `--api-key` | OpenRouter API key |
+| `--base-url` | OpenAI-compatible API endpoint. Default `https://openrouter.ai/api/v1` (see [Providers](#providers)) |
+| `--model` | Model id at that endpoint. Default `anthropic/claude-sonnet-5.5` on OpenRouter; required for other endpoints |
+| `--api-key` | API key for that endpoint. Optional for local servers |
 | `--batch-size` | Cues per request. Default 40 |
 | `--context` | Preceding cues sent as context for consistency. Default 5 |
 | `--max-line-length` | Maximum characters per line. Default 42 |
@@ -91,12 +93,55 @@ subtitle-translate Wendezeit.vtt -l en --format srt       # TTML in, SRT out →
 subtitle-translate talk.vtt -l uk --model anthropic/claude-haiku-5.5 -o out/talk.uk.vtt
 ```
 
+### Providers
+
+Any service that implements the OpenAI chat completions API works. Point `--base-url`
+at it and pick one of its models with `--model`:
+
+```bash
+# OpenAI
+export OPENAI_API_KEY=sk-...
+subtitle-translate movie.srt -l de --base-url https://api.openai.com/v1 --model gpt-5-mini
+
+# Ollama on this machine (no API key needed)
+subtitle-translate movie.srt -l de --base-url http://localhost:11434/v1 --model qwen3:14b
+
+# LM Studio
+subtitle-translate movie.srt -l de --base-url http://localhost:1234/v1 --model <loaded-model-id>
+
+# Groq, Mistral, Together, DeepInfra, vLLM, ... : their base URL plus a key
+export SUBTITLE_TRANSLATE_API_KEY=...
+subtitle-translate movie.srt -l de --base-url https://api.groq.com/openai/v1 --model llama-3.3-70b-versatile
+```
+
+To make one provider your default, put it in the config file (see below):
+
+```toml
+base_url = "http://localhost:11434/v1"
+model = "qwen3:14b"
+```
+
+Notes:
+
+- **API keys.** `SUBTITLE_TRANSLATE_API_KEY` (or `--api-key`, or `api_key` in the config
+  file) is used for any endpoint. `OPENROUTER_API_KEY` and `OPENAI_API_KEY` are only sent
+  to `openrouter.ai` and `api.openai.com`, so a key never ends up at a different service.
+  A key is required for those two; other endpoints may run without one.
+- **Structured output.** The tool asks for a JSON schema (`response_format`). If the
+  server rejects that, it switches to plain JSON instructions for the rest of the run.
+- **Model quality matters.** Each subtitle's colour/speaker segments must come back
+  intact. Small local models get this wrong more often, which shows up as warnings
+  ("translated as one block") and lost speaker colours. Prefer larger models, and lower
+  `--batch-size` (e.g. 10) for small ones.
+
 ### Configuration
 
 Every setting is taken from the first place that has it:
 
 1. the command line flag;
-2. an environment variable: `OPENROUTER_API_KEY`, `SUBTITLE_TRANSLATE_MODEL`;
+2. an environment variable: `SUBTITLE_TRANSLATE_BASE_URL`, `SUBTITLE_TRANSLATE_MODEL`,
+   `SUBTITLE_TRANSLATE_API_KEY`, or for the key also `OPENROUTER_API_KEY` / `OPENAI_API_KEY`
+   when the endpoint is OpenRouter / OpenAI;
 3. the config file;
 4. the built-in default.
 
@@ -105,6 +150,7 @@ on Windows, `$XDG_CONFIG_HOME/subtitle-translate/config.toml` (usually
 `~/.config/subtitle-translate/config.toml`) on Linux and macOS. All keys are optional:
 
 ```toml
+base_url = "https://openrouter.ai/api/v1"
 api_key = "sk-or-..."
 model = "anthropic/claude-sonnet-5.5"
 batch_size = 40
@@ -156,7 +202,7 @@ uv run pytest -m live            # real OpenRouter call, needs OPENROUTER_API_KE
 src/subtitle_translate/
   model.py        format-neutral object model (document → cues → lines → styled segments)
   formats/        one module per format + registry and content-based detection
-  translate/      Translator protocol, OpenRouter client, batching/validation pipeline
+  translate/      Translator protocol, OpenAI-compatible client, batching/validation pipeline
   wrap.py         line layout of translated text
   config.py       settings: flag > env > config file > default
   cli.py          read → translate → write
@@ -176,5 +222,6 @@ src/subtitle_translate/
 
 ### Adding a translation provider
 
-Write a class with `translate(request: TranslationRequest) -> TranslationResponse`
+OpenAI-compatible services need no code; use `--base-url` (see [Providers](#providers)).
+For any other API, write a class with `translate(request: TranslationRequest) -> TranslationResponse`
 (see `translate/base.py`) and pass it to `translate_document()`.
