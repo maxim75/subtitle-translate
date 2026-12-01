@@ -153,11 +153,16 @@ def load_settings(
     values.update(cli_values)
 
     base_url = values.get("base_url", DEFAULT_BASE_URL)
-    if "api_key" not in cli_values and not env.get(ENV_VARS["api_key"]):
-        # A provider's own variable beats the config file, like any env var,
-        # but only for that provider's host.
-        if (var := PROVIDER_KEY_VARS.get(urlparse(base_url).hostname or "")) and env.get(var):
-            values["api_key"] = env[var]
+    # A provider's own key variable beats the config file, like any env var,
+    # but only for that provider's host.
+    provider_var = PROVIDER_KEY_VARS.get(urlparse(base_url).hostname or "")
+    if (
+        "api_key" not in cli_values
+        and not env.get(ENV_VARS["api_key"])
+        and provider_var
+        and env.get(provider_var)
+    ):
+        values["api_key"] = env[provider_var]
     if "model" not in values and not is_openrouter(base_url):
         raise ConfigError(
             f"no model for {endpoint_host(base_url)}: the default {DEFAULT_MODEL!r} is an OpenRouter id; "

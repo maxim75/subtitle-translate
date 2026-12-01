@@ -33,7 +33,8 @@ class FakeTranslator:
             result = self.fn(request, len(self.requests))
             if result is not None:
                 return result
-        return TranslationResponse(cues=[CueText(id=c.id, segments=[s.upper() for s in c.segments]) for c in request.cues])
+        cues = [CueText(id=c.id, segments=[s.upper() for s in c.segments]) for c in request.cues]
+        return TranslationResponse(cues=cues)
 
 
 def doc_with(*cues):

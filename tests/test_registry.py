@@ -37,7 +37,7 @@ def test_get_and_available(fake_formats):
 
 
 def test_get_unknown_lists_available(fake_formats):
-    with pytest.raises(FormatError, match="unknown format 'nope'.*fake-a"):
+    with pytest.raises(FormatError, match=r"unknown format 'nope'.*fake-a"):
         formats.get("nope")
 
 
@@ -56,12 +56,12 @@ def test_detect_extension_breaks_ties(fake_formats):
 
 
 def test_detect_ambiguous(fake_formats):
-    with pytest.raises(FormatError, match="ambiguous.*fake-a, fake-b"):
+    with pytest.raises(FormatError, match=r"ambiguous.*fake-a, fake-b"):
         formats.detect("AAA BBB", "movie.shared")
 
 
 def test_detect_unknown(fake_formats):
-    with pytest.raises(FormatError, match="could not detect subtitle format of x.txt"):
+    with pytest.raises(FormatError, match=r"could not detect subtitle format of x\.txt"):
         formats.detect("nothing", "x.txt")
 
 

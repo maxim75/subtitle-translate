@@ -124,7 +124,7 @@ def _apply(job: _CueJob, translated: list[str]) -> None:
         for unit in units[1:]:
             unit.translation = ""
     else:
-        for unit, text in zip(units, translated):
+        for unit, text in zip(units, translated, strict=True):
             unit.translation = text.strip()
 
 

@@ -64,7 +64,10 @@ def test_position_tag_maps_to_region_and_alignment():
 
 
 def test_crlf_ms_padding_and_blank_line_inside_text():
-    text = "1\r\n00:00:01,5 --> 00:00:02,25\r\nfirst\r\n\r\nstill first\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nsecond\r\n"
+    text = (
+        "1\r\n00:00:01,5 --> 00:00:02,25\r\nfirst\r\n\r\nstill first\r\n\r\n"
+        "2\r\n00:00:03,000 --> 00:00:04,000\r\nsecond\r\n"
+    )
     doc = srt.read(text)
     assert [c.text for c in doc.cues] == ["first\nstill first", "second"]
     assert (doc.cues[0].start_ms, doc.cues[0].end_ms) == (1500, 2250)
@@ -118,7 +121,14 @@ def test_write_reports_dropped_features_and_skips_white():
                 start_ms=0,
                 end_ms=1000,
                 region_id="R1",
-                lines=[Line(segments=[Segment(text="Weiß ", style_id="S3"), Segment(text="Gelb", style_id="S4", voice="Anna")])],
+                lines=[
+                    Line(
+                        segments=[
+                            Segment(text="Weiß ", style_id="S3"),
+                            Segment(text="Gelb", style_id="S4", voice="Anna"),
+                        ]
+                    )
+                ],
             ),
             Cue(start_ms=1000, end_ms=2000, lines=[Line(segments=[Segment(text="  ")])]),
         ],

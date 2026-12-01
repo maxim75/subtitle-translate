@@ -24,7 +24,7 @@ classifiers = [
 subtitle-translate = "subtitle_translate.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "ruff>=0.8", "mypy>=1.13"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/subtitle_translate"]
@@ -33,3 +33,19 @@ packages = ["src/subtitle_translate"]
 testpaths = ["tests"]
 markers = ["live: calls the real OpenRouter API (needs OPENROUTER_API_KEY)"]
 addopts = "-m 'not live'"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+# Subtitle text legitimately contains en dashes (dialogue) and no-break spaces.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+plugins = ["pydantic.mypy"]
+warn_unused_ignores = true
+warn_redundant_casts = true
