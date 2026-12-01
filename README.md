@@ -25,6 +25,27 @@ From a local checkout: `uv tool install .` (plain `pip install .` works too).
 On Windows use the same commands in PowerShell; if `subtitle-translate` is not found
 afterwards, run `uv tool update-shell` or `pipx ensurepath`.
 
+### Run without installing (uvx)
+
+[`uvx`](https://docs.astral.sh/uv/guides/tools/) runs the tool in a temporary, cached
+environment, with nothing to install or update:
+
+```bash
+export OPENROUTER_API_KEY=sk-or-...        # PowerShell: $env:OPENROUTER_API_KEY = "sk-or-..."
+uvx subtitle-translate movie.srt -l de     # latest release from PyPI
+```
+
+Other sources:
+
+```bash
+uvx subtitle-translate@0.2.0 movie.srt -l de                                       # a specific PyPI version
+uvx --from git+https://github.com/maxim75/subtitle-translate subtitle-translate movie.srt -l de   # latest main from GitHub
+uvx --from . subtitle-translate movie.srt -l de                                     # a local checkout
+```
+
+`uvx` caches the environment, so later runs start at once. To pick up a new release,
+run `uvx subtitle-translate@latest ...`.
+
 ## Quick start
 
 ```bash
