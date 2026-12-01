@@ -12,6 +12,7 @@ from subtitle_translate.config import DEFAULT_MODEL
 from subtitle_translate.translate import (
     CueText,
     InvalidResponseError,
+    OpenAICompatibleTranslator,
     OpenRouterTranslator,
     TranslationError,
     TranslationRequest,
@@ -51,7 +52,7 @@ class FakeClient:
 
 def translator(*results):
     client = FakeClient(*results)
-    return OpenRouterTranslator(api_key="k", model="some/model", client=client), client
+    return OpenAICompatibleTranslator(api_key="k", model="some/model", client=client), client
 
 
 def test_request_shape():
@@ -108,14 +109,40 @@ def test_falls_back_when_model_lacks_structured_outputs():
 
 
 @pytest.mark.parametrize(
+    "error",
+    [
+        status_error(openai.UnprocessableEntityError, 422, "unsupported field: json_schema"),
+        status_error(openai.BadRequestError, 400, "Structured outputs are not available for this model"),
+        status_error(openai.BadRequestError, 400, "invalid schema"),
+    ],
+)
+def test_fallback_recognises_other_providers_wording(error):
+    t, client = translator(error, completion(json.dumps(ANSWER)))
+    t.translate(REQUEST)
+    assert "response_format" in client.calls[0]
+    assert "response_format" not in client.calls[1]
+
+
+def test_fallback_is_tried_only_once():
+    t, client = translator(
+        status_error(openai.BadRequestError, 400, "response_format not supported"),
+        status_error(openai.BadRequestError, 400, "json_schema still bad"),
+    )
+    with pytest.raises(TranslationError, match="rejected the request"):
+        t.translate(REQUEST)
+    assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize(
     ("error", "match"),
     [
         (status_error(openai.BadRequestError, 400, "context too long"), "rejected the request"),
         (status_error(openai.AuthenticationError, 401), "authentication failed"),
         (status_error(openai.PermissionDeniedError, 403), "authentication failed"),
-        (status_error(openai.NotFoundError, 404), "unknown OpenRouter model 'some/model'"),
-        (status_error(openai.RateLimitError, 429), "request failed"),
-        (openai.APIConnectionError(request=httpx2.Request("POST", "https://x")), "request failed"),
+        (status_error(openai.NotFoundError, 404), "openrouter.ai: unknown model 'some/model' or wrong base URL"),
+        (status_error(openai.RateLimitError, 429), "openrouter.ai request failed"),
+        (status_error(openai.UnprocessableEntityError, 422, "bad messages"), "rejected the request"),
+        (openai.APIConnectionError(request=httpx2.Request("POST", "https://x")), "cannot reach openrouter.ai"),
     ],
 )
 def test_api_errors_become_fatal_translation_errors(error, match):
@@ -126,12 +153,34 @@ def test_api_errors_become_fatal_translation_errors(error, match):
 
 
 def test_real_client_configuration():
-    t = OpenRouterTranslator(api_key="sk-test", model="m", max_retries=7, timeout=12)
+    t = OpenAICompatibleTranslator(api_key="sk-test", model="m", max_retries=7, timeout=12)
     client = t._client
     assert str(client.base_url).rstrip("/") == "https://openrouter.ai/api/v1"
     assert client.max_retries == 7
     assert client.default_headers["X-Title"] == "subtitle-translate"
     assert client.default_headers["HTTP-Referer"].startswith("https://github.com/")
+    assert t.provider == "openrouter.ai"
+
+
+def test_other_endpoint_gets_no_attribution_headers_and_a_placeholder_key():
+    t = OpenAICompatibleTranslator(api_key=None, model="llama3.2", base_url="http://localhost:11434/v1")
+    client = t._client
+    assert str(client.base_url).rstrip("/") == "http://localhost:11434/v1"
+    assert "X-Title" not in client.default_headers
+    assert "HTTP-Referer" not in client.default_headers
+    assert client.api_key == "not-needed"
+    assert t.provider == "localhost:11434"
+
+
+def test_errors_name_the_configured_host():
+    client = FakeClient(status_error(openai.AuthenticationError, 401))
+    t = OpenAICompatibleTranslator(api_key="k", model="m", base_url="https://api.groq.com/openai/v1", client=client)
+    with pytest.raises(TranslationError, match="api.groq.com authentication failed"):
+        t.translate(REQUEST)
+
+
+def test_old_name_is_an_alias():
+    assert OpenRouterTranslator is OpenAICompatibleTranslator
 
 
 @pytest.mark.live
@@ -141,7 +190,7 @@ def test_live_translation_of_sample():
     doc = formats.get("ttml").read(text)
     doc.cues = doc.cues[5:8]
     model = os.environ.get("SUBTITLE_TRANSLATE_MODEL", DEFAULT_MODEL)
-    t = OpenRouterTranslator(api_key=os.environ["OPENROUTER_API_KEY"], model=model)
+    t = OpenAICompatibleTranslator(api_key=os.environ["OPENROUTER_API_KEY"], model=model)
     result = translate_document(doc, t, "en")
     assert result.warnings == []
     c8 = result.document.cues[2]

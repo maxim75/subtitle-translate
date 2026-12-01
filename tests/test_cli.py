@@ -26,8 +26,9 @@ def isolated_env(monkeypatch, tmp_path):
     """No real config file or environment settings leak into tests."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    monkeypatch.delenv("SUBTITLE_TRANSLATE_MODEL", raising=False)
+    for var in ("OPENROUTER_API_KEY", "OPENAI_API_KEY", "SUBTITLE_TRANSLATE_API_KEY",
+                "SUBTITLE_TRANSLATE_MODEL", "SUBTITLE_TRANSLATE_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
 
 
 @pytest.fixture
@@ -120,7 +121,23 @@ def test_cli_settings_override_env_and_config(workdir, monkeypatch, tmp_path):
 def test_missing_api_key_is_a_usage_error(workdir, capsys):
     code = main([str(workdir / "sample.en.srt"), "-l", "de"])
     assert code == 2
-    assert "no OpenRouter API key" in capsys.readouterr().err
+    assert "no API key for openrouter.ai" in capsys.readouterr().err
+
+
+def test_base_url_flag_selects_another_endpoint(workdir, capsys):
+    code, seen = run([workdir / "sample.en.srt", "-l", "de",
+                      "--base-url", "http://localhost:11434/v1", "--model", "llama3.2"])
+    assert code == 0
+    s = seen["settings"]
+    assert (s.base_url, s.model, s.api_key) == ("http://localhost:11434/v1", "llama3.2", None)
+    assert s.require_api_key() is None  # local server, no key needed
+    assert "with llama3.2 at localhost:11434" in capsys.readouterr().err
+
+
+def test_other_endpoint_needs_a_model(workdir, capsys):
+    code, _ = run([workdir / "sample.en.srt", "-l", "de", "--base-url", "https://api.openai.com/v1"])
+    assert code == 2
+    assert "no model for api.openai.com" in capsys.readouterr().err
 
 
 def test_bad_config_is_a_usage_error(workdir, tmp_path, capsys):

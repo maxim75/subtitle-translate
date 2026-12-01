@@ -2,6 +2,7 @@
 
 Config file (TOML, all keys optional)::
 
+    base_url = "https://openrouter.ai/api/v1"   # any OpenAI-compatible endpoint
     api_key = "sk-or-..."
     model = "anthropic/claude-sonnet-5.5"
     batch_size = 40
@@ -21,20 +22,43 @@ import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from subtitle_translate.translate.openai_compatible import DEFAULT_BASE_URL
 from subtitle_translate.wrap import DEFAULT_MAX_LINE_LENGTH
 
 APP_NAME = "subtitle-translate"
 DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
-DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
-#: Setting name -> environment variable.
+#: Setting name -> environment variable that applies to every endpoint.
 ENV_VARS = {
-    "api_key": "OPENROUTER_API_KEY",
+    "api_key": "SUBTITLE_TRANSLATE_API_KEY",
     "model": "SUBTITLE_TRANSLATE_MODEL",
+    "base_url": "SUBTITLE_TRANSLATE_BASE_URL",
 }
+
+#: Provider-specific API key variables, used only when ``base_url`` points at
+#: that provider's host, so a key is never sent to a different service.
+PROVIDER_KEY_VARS = {
+    "openrouter.ai": "OPENROUTER_API_KEY",
+    "api.openai.com": "OPENAI_API_KEY",
+}
+
+#: Hosts that always need an API key. Other endpoints (Ollama, LM Studio,
+#: vLLM, ...) are allowed to run without one.
+KEY_REQUIRED_HOSTS = frozenset(PROVIDER_KEY_VARS)
+
+
+def endpoint_host(base_url: str) -> str:
+    """``https://openrouter.ai/api/v1`` → ``openrouter.ai``; keeps a non-default port."""
+    parsed = urlparse(base_url)
+    return (parsed.netloc or base_url).lower()
+
+
+def is_openrouter(base_url: str) -> bool:
+    return urlparse(base_url).hostname == "openrouter.ai"
 
 
 class ConfigError(Exception):
@@ -51,13 +75,32 @@ class Settings(BaseModel):
     context: int = Field(default=5, ge=0)
     max_line_length: int = Field(default=DEFAULT_MAX_LINE_LENGTH, ge=10)
 
-    def require_api_key(self) -> str:
-        if not self.api_key:
-            raise ConfigError(
-                "no OpenRouter API key: pass --api-key, set "
-                f"{ENV_VARS['api_key']}, or add api_key to {default_config_path()}"
-            )
-        return self.api_key
+    @field_validator("base_url")
+    @classmethod
+    def _http_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError(f"must be an http(s) URL such as https://api.openai.com/v1, got {value!r}")
+        return value
+
+    @property
+    def host(self) -> str:
+        return endpoint_host(self.base_url)
+
+    def require_api_key(self) -> str | None:
+        """The API key, or ``None`` for an endpoint that may work without one."""
+        if self.api_key:
+            return self.api_key
+        hostname = urlparse(self.base_url).hostname or ""
+        if hostname not in KEY_REQUIRED_HOSTS:
+            return None
+        hint = f"set {ENV_VARS['api_key']}"
+        if var := PROVIDER_KEY_VARS.get(hostname):
+            hint = f"set {var} or {ENV_VARS['api_key']}"
+        raise ConfigError(
+            f"no API key for {self.host}: pass --api-key, {hint}, "
+            f"or add api_key to {default_config_path()}"
+        )
 
 
 def default_config_path(
@@ -106,7 +149,20 @@ def load_settings(
     for name, var in ENV_VARS.items():
         if env.get(var):
             values[name] = env[var]
-    values.update({k: v for k, v in (cli or {}).items() if v is not None})
+    cli_values = {k: v for k, v in (cli or {}).items() if v is not None}
+    values.update(cli_values)
+
+    base_url = values.get("base_url", DEFAULT_BASE_URL)
+    if "api_key" not in cli_values and not env.get(ENV_VARS["api_key"]):
+        # A provider's own variable beats the config file, like any env var,
+        # but only for that provider's host.
+        if (var := PROVIDER_KEY_VARS.get(urlparse(base_url).hostname or "")) and env.get(var):
+            values["api_key"] = env[var]
+    if "model" not in values and not is_openrouter(base_url):
+        raise ConfigError(
+            f"no model for {endpoint_host(base_url)}: the default {DEFAULT_MODEL!r} is an OpenRouter id; "
+            f"pass --model, set {ENV_VARS['model']}, or add model to {path}"
+        )
     try:
         return Settings(**values)
     except ValidationError as e:

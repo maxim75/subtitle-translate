@@ -13,13 +13,14 @@ from subtitle_translate.translate.base import (
     TranslationResponse,
     Translator,
 )
-from subtitle_translate.translate.openrouter import OpenRouterTranslator
+from subtitle_translate.translate.openai_compatible import OpenAICompatibleTranslator, OpenRouterTranslator
 from subtitle_translate.translate.pipeline import TranslationResult, translate_document
 
 __all__ = [
     "ContextCue",
     "CueText",
     "InvalidResponseError",
+    "OpenAICompatibleTranslator",
     "OpenRouterTranslator",
     "TranslationError",
     "TranslationRequest",
