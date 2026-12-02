@@ -115,8 +115,8 @@ def test_cli_settings_override_env_and_config(workdir, monkeypatch, tmp_path):
     assert code == 0
     s = seen["settings"]
     assert (s.model, s.batch_size, s.context, s.max_line_length) == ("env/model", 3, 1, 30)
-    assert [len(r.cues) for r in translator.requests] == [3, 3, 1]
-    assert translator.requests[0].source_language == "en-GB"
+    assert sorted(len(r.cues) for r in translator.requests) == [1, 3, 3]  # requests may finish in any order
+    assert all(r.source_language == "en-GB" for r in translator.requests)
 
 
 def test_missing_api_key_is_a_usage_error(workdir, capsys):
@@ -133,6 +133,12 @@ def test_base_url_flag_selects_another_endpoint(workdir, capsys):
     assert (s.base_url, s.model, s.api_key) == ("http://localhost:11434/v1", "llama3.2", None)
     assert s.require_api_key() is None  # local server, no key needed
     assert "with llama3.2 at localhost:11434" in capsys.readouterr().err
+
+
+def test_jobs_flag(workdir):
+    code, seen = run([workdir / "sample.en.srt", "-l", "de", "-j", "2"])
+    assert code == 0
+    assert seen["settings"].jobs == 2
 
 
 def test_other_endpoint_needs_a_model(workdir, capsys):

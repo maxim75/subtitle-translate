@@ -30,7 +30,7 @@ def test_defaults_without_any_source(tmp_path):
     s = load_settings(env=config_home(tmp_path))
     assert s == Settings()
     assert s.model == DEFAULT_MODEL == "anthropic/claude-sonnet-5.5"
-    assert (s.batch_size, s.context, s.max_line_length) == (40, 5, 42)
+    assert (s.batch_size, s.context, s.max_line_length, s.jobs) == (40, 5, 42, 4)
     assert s.base_url == "https://openrouter.ai/api/v1"
 
 
@@ -98,6 +98,8 @@ def test_unknown_key_is_reported(config_file):
     [
         ({"batch_size": 0}, "batch_size"),
         ({"context": -1}, "context"),
+        ({"jobs": 0}, "jobs"),
+        ({"jobs": 33}, "jobs"),
         ({"max_line_length": 5}, "max_line_length"),
     ],
 )
