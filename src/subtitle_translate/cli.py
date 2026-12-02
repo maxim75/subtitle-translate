@@ -54,6 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-key", help="API key for that endpoint (optional for local servers)")
     parser.add_argument("--batch-size", type=int, help="cues per request (default 40)")
     parser.add_argument("--context", type=int, help="preceding cues sent as context (default 5)")
+    parser.add_argument("-j", "--jobs", type=int,
+                        help="requests sent at the same time (default 4; use 1 for a slow local server)")
     parser.add_argument("--max-line-length", type=int, help="maximum characters per line (default 42)")
     parser.add_argument("--config", type=Path, help="config file (TOML)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -107,6 +109,7 @@ def run(args: argparse.Namespace, translator_factory: TranslatorFactory, err: Te
                 "base_url": args.base_url,
                 "batch_size": args.batch_size,
                 "context": args.context,
+                "jobs": args.jobs,
                 "max_line_length": args.max_line_length,
             },
             config_path=args.config,
@@ -141,6 +144,7 @@ def run(args: argparse.Namespace, translator_factory: TranslatorFactory, err: Te
             batch_size=settings.batch_size,
             context=settings.context,
             max_line_length=settings.max_line_length,
+            jobs=settings.jobs,
             progress=_Progress(err),
         )
     except TranslationError as e:

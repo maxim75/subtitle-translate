@@ -81,6 +81,7 @@ subtitle-translate FILE --language LANG [options]
 | `--model` | Model id at that endpoint. Default `anthropic/claude-sonnet-5.5` on OpenRouter; required for other endpoints |
 | `--api-key` | API key for that endpoint. Optional for local servers |
 | `--batch-size` | Cues per request. Default 40 |
+| `-j`, `--jobs` | Requests sent at the same time. Default 4 (see [Speed](#speed)) |
 | `--context` | Preceding cues sent as context for consistency. Default 5 |
 | `--max-line-length` | Maximum characters per line. Default 42 |
 | `--config PATH` | Config file to use instead of the default location |
@@ -133,6 +134,20 @@ Notes:
   intact. Small local models get this wrong more often, which shows up as warnings
   ("translated as one block") and lost speaker colours. Prefer larger models, and lower
   `--batch-size` (e.g. 10) for small ones.
+- **Local servers** usually handle one request at a time; use `--jobs 1` there so
+  queued requests do not run into the timeout.
+
+### Speed
+
+A file is sent in batches of `--batch-size` cues, and up to `--jobs` batches are
+translated at the same time (default 4). A 900-cue film is about 23 requests, so four
+at a time finishes in roughly a quarter of the time of sending them one by one.
+
+Each batch gets the few cues before it as context. When those are still being
+translated by another request, they are sent without their translation, which can make
+names and terms slightly less consistent at batch boundaries. `--jobs 1` gives the most
+consistent result; higher values are faster, and rate limits (HTTP 429) are retried
+automatically. Ctrl+C stops at once, even with requests in flight.
 
 ### Configuration
 
@@ -155,6 +170,7 @@ api_key = "sk-or-..."
 model = "anthropic/claude-sonnet-5.5"
 batch_size = 40
 context = 5
+jobs = 4
 max_line_length = 42
 ```
 

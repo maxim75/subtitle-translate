@@ -1,3 +1,5 @@
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -205,3 +207,104 @@ def test_vtt_voices_and_separator_survive():
     written = formats.get("vtt").write(out).text
     assert "Language: de" in written
     assert "<v.anna Anna>SO WHAT NOW?</v> <v.tom Tom>WE TAKE THE NEXT ONE." in written
+
+
+# ---------------------------------------------------------------- concurrency
+
+
+class ConcurrencyProbe(FakeTranslator):
+    """Records how many requests overlap; ``barrier`` forces the first N to overlap."""
+
+    def __init__(self, fn=None, barrier=None, delay=0.0):
+        super().__init__(fn)
+        self.lock = threading.Lock()
+        self.active = self.peak = self.arrived = 0
+        self.barrier = barrier
+        self.delay = delay
+
+    def translate(self, request):
+        with self.lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            self.arrived += 1
+            wait = self.barrier is not None and self.arrived <= self.barrier.parties
+        try:
+            if wait:
+                self.barrier.wait(timeout=5)
+            time.sleep(self.delay)
+            return super().translate(request)
+        finally:
+            with self.lock:
+                self.active -= 1
+
+
+def test_jobs_run_requests_at_the_same_time_with_the_same_result():
+    doc = load("sample.de.vtt")
+    serial = translate_document(doc, FakeTranslator(), "en", batch_size=2)
+    probe = ConcurrencyProbe(barrier=threading.Barrier(4), delay=0.01)
+    parallel = translate_document(doc, probe, "en", batch_size=2, jobs=4)
+    assert probe.peak == 4  # the barrier only opens when 4 requests overlap
+    assert len(probe.requests) == 7
+    assert parallel.document == serial.document
+    assert parallel.warnings == serial.warnings == []
+
+
+def test_never_more_requests_than_jobs():
+    probe = ConcurrencyProbe(delay=0.01)
+    translate_document(load("sample.de.vtt"), probe, "en", batch_size=1, jobs=3)
+    assert probe.peak <= 3
+    assert len(probe.requests) == 13
+
+
+def test_context_of_in_flight_cues_has_no_translation():
+    probe = ConcurrencyProbe(barrier=threading.Barrier(3))
+    translate_document(load("sample.de.vtt"), probe, "en", batch_size=5, context=2, jobs=3)
+    by_first_cue = {r.cues[0].id: r for r in probe.requests}
+    ctx = by_first_cue["6"].context  # sent while cues 1-5 were still being translated
+    assert [c.id for c in ctx] == ["4", "5"]
+    assert ctx[1].segments == ["* Regen prasselt gegen das Fenster *"]
+    assert all(c.translation is None for c in ctx)
+
+
+def test_retries_work_with_jobs():
+    def fn(request, call):
+        if len(request.cues) > 1 and any(c.id == "8" for c in request.cues):
+            cues = [CueText(id=c.id, segments=[s.upper() for s in c.segments]) for c in request.cues]
+            return TranslationResponse(cues=[c if c.id != "8" else CueText(id="8", segments=["ONE"]) for c in cues])
+        return None
+
+    probe = ConcurrencyProbe(fn)
+    result = translate_document(load("sample.de.vtt"), probe, "en", batch_size=3, jobs=4)
+    assert result.warnings == []
+    assert any([c.id for c in r.cues] == ["8"] for r in probe.requests)  # retried alone
+    assert result.document.cues[7].segments()[1].text == " WIR NEHMEN DEN NÄCHSTEN."
+
+
+def test_warnings_are_in_cue_order_with_jobs():
+    doc = doc_with(*[[[Segment(text=f"Satz {i}")]] for i in range(1, 7)])
+    result = translate_document(doc, FakeTranslator(lambda r, c: TranslationResponse(cues=[])), "en",
+                                batch_size=1, max_attempts=2, jobs=4)
+    assert result.warnings == [f"cue {i}: translation failed; left untranslated" for i in range(1, 7)]
+
+
+def test_fatal_error_in_a_worker_propagates():
+    def fn(request, call):
+        if request.cues[0].id == "4":
+            raise TranslationError("bad key")
+        return None
+
+    with pytest.raises(TranslationError, match="bad key"):
+        translate_document(load("sample.de.vtt"), FakeTranslator(fn), "en", batch_size=1, jobs=3)
+
+
+def test_progress_with_jobs_is_monotonic_and_complete():
+    calls = []
+    translate_document(load("sample.de.vtt"), ConcurrencyProbe(delay=0.005), "en", batch_size=2, jobs=4,
+                       progress=lambda done, total: calls.append((done, total)))
+    assert calls[0] == (0, 13) and calls[-1] == (13, 13)
+    assert [d for d, _ in calls] == sorted(d for d, _ in calls)
+
+
+def test_jobs_must_be_positive():
+    with pytest.raises(ValueError, match="jobs must be at least 1"):
+        translate_document(load("sample.en.srt"), FakeTranslator(), "de", jobs=0)

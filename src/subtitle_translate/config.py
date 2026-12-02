@@ -7,6 +7,7 @@ Config file (TOML, all keys optional)::
     model = "anthropic/claude-sonnet-5.5"
     batch_size = 40
     context = 5
+    jobs = 4
     max_line_length = 42
 
 Location: ``%APPDATA%\\subtitle-translate\\config.toml`` on Windows,
@@ -73,6 +74,7 @@ class Settings(BaseModel):
     base_url: str = DEFAULT_BASE_URL
     batch_size: int = Field(default=40, ge=1)
     context: int = Field(default=5, ge=0)
+    jobs: int = Field(default=4, ge=1, le=32)
     max_line_length: int = Field(default=DEFAULT_MAX_LINE_LENGTH, ge=10)
 
     @field_validator("base_url")
